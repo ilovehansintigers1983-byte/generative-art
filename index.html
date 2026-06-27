@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>錦冠 - 花火アート</title>
+<style>
+  html, body {
+    margin: 0;
+    height: 100%;
+    overflow: hidden;
+    background: #05050a;
+    cursor: crosshair;
+  }
+  canvas {
+    display: block;
+  }
+  #ui {
+    position: fixed;
+    top: 12px;
+    left: 12px;
+    color: #ccc;
+    font-family: sans-serif;
+    font-size: 13px;
+    background: rgba(0,0,0,0.4);
+    padding: 10px 14px;
+    border-radius: 8px;
+    line-height: 1.6;
+    user-select: none;
+  }
+  #ui label { display: block; margin-top: 4px; }
+  #ui input[type=range] { vertical-align: middle; }
+  #hint {
+    position: fixed;
+    bottom: 12px;
+    left: 12px;
+    color: #888;
+    font-family: sans-serif;
+    font-size: 12px;
+    user-select: none;
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="ui">
+  <strong>錦冠（にしきかぶり）</strong>
+  <label>玉数: <span id="countVal">200</span>
+    <input id="count" type="range" min="60" max="400" step="10" value="200">
+  </label>
+  <label>尾の長さ: <span id="trailVal">0.97</span>
+    <input id="trail" type="range" min="0.90" max="0.99" step="0.005" value="0.97">
+  </label>
+</div>
+<div id="hint">クリック / タップ：花火を発射　/　Cキー：画面クリア</div>
+
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+let W, H, CX, CY;
+
+function resize() {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+  CX = W / 2;
+  CY = H / 2;
+}
+window.addEventListener('resize', resize);
+resize();
+
+ctx.fillStyle = '#05050a';
+ctx.fillRect(0, 0, W, H);
+
+const countEl = document.getElementById('count');
+const countVal = document.getElementById('countVal');
+const trailEl = document.getElementById('trail');
+const trailVal = document.getElementById('trailVal');
+countEl.addEventListener('input', () => countVal.textContent = countEl.value);
+trailEl.addEventListener('input', () => trailVal.textContent = trailEl.value);
+
+const GRAVITY = 0.045;
+
+// 錦冠の色: 金色の火花が時間差で銀～紅へ変化する
+const GOLD_HUE = 46;
+const KABURI_HUE = 350; // 紅色への変化
+
+let stars = [];
+let rockets = [];
+
+class Star {
+  constructor(x, y, angle, speed) {
+    this.x = x;
+    this.y = y;
+    this.vx = Math.cos(angle) * speed;
+    this.vy = Math.sin(angle) * speed;
+    this.life = 1;
+    this.decay = 0.006 + Math.random() * 0.004;
+    this.size = 1.2 + Math.random() * 1.8;
+    // 変色までの時間（錦冠特有の「かぶり」効果）
+    this.changeAt = 0.55 + Math.random() * 0.15;
+    this.changed = false;
+    this.twinklePhase = Math.random() * Math.PI * 2;
+  }
+  step() {
+    this.vy += GRAVITY;
+    this.vx *= 0.985;
+    this.vy *= 0.985;
+    this.x += this.vx;
+    this.y += this.vy;
+    this.life -= this.decay;
+    this.twinklePhase += 0.4;
+  }
+  draw() {
+    if (this.life <= 0) return;
+    const hue = this.life < this.changeAt ? KABURI_HUE : GOLD_HUE;
+    const twinkle = 0.5 + 0.5 * Math.sin(this.twinklePhase);
+    const alpha = Math.max(this.life, 0) * (0.6 + 0.4 * twinkle);
+    ctx.beginPath();
+    ctx.fillStyle = `hsla(${hue}, 95%, ${65 + twinkle * 20}%, ${alpha})`;
+    ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+class Rocket {
+  constructor(targetX, targetY) {
+    this.x = targetX + (Math.random() - 0.5) * 40;
+    this.y = H + 10;
+    this.targetY = targetY;
+    this.vx = (targetX - this.x) / 60;
+    this.vy = -((H + 10) - targetY) / 60 - 2;
+    this.exploded = false;
+  }
+  step() {
+    this.vy += GRAVITY * 0.3;
+    this.x += this.vx;
+    this.y += this.vy;
+    if (this.vy >= -1 || this.y <= this.targetY) {
+      this.explode();
+    }
+  }
+  draw() {
+    ctx.beginPath();
+    ctx.fillStyle = `hsla(${GOLD_HUE}, 90%, 75%, 0.9)`;
+    ctx.arc(this.x, this.y, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  explode() {
+    this.exploded = true;
+    const count = parseInt(countEl.value, 10);
+    for (let i = 0; i < count; i++) {
+      const angle = (Math.PI * 2 * i) / count + Math.random() * 0.05;
+      const speed = 2.5 + Math.random() * 3.5;
+      stars.push(new Star(this.x, this.y, angle, speed));
+    }
+  }
+}
+
+function launch(x, y) {
+  const targetY = Math.min(y, H * 0.65);
+  rockets.push(new Rocket(x, targetY));
+}
+
+function animate() {
+  const trailFade = 1 - parseFloat(trailEl.value);
+  ctx.fillStyle = `rgba(5,5,10,${trailFade})`;
+  ctx.fillRect(0, 0, W, H);
+
+  rockets = rockets.filter(r => !r.exploded);
+  for (const r of rockets) {
+    r.step();
+    r.draw();
+  }
+
+  stars = stars.filter(s => s.life > 0);
+  for (const s of stars) {
+    s.step();
+    s.draw();
+  }
+
+  requestAnimationFrame(animate);
+}
+animate();
+
+function handleClick(x, y) {
+  launch(x, y);
+}
+
+canvas.addEventListener('mousedown', e => handleClick(e.clientX, e.clientY));
+canvas.addEventListener('touchstart', e => {
+  const t = e.touches[0];
+  handleClick(t.clientX, t.clientY);
+  e.preventDefault();
+}, { passive: false });
+
+window.addEventListener('keydown', e => {
+  if (e.key.toLowerCase() === 'c') {
+    ctx.fillStyle = '#05050a';
+    ctx.fillRect(0, 0, W, H);
+    particles = [];
+  }
+});
+</script>
+</body>
+</html>
